@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "himanshu.resource-monitor",
+  "name": "Resource monitor",
+  "version": "1.3.0",
+  "author": "himanshu",
+  "description": "Task Manager style monitor: processes, CPU, memory, GPUs, disks and network",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Resource monitor",
+    "description": "Task Manager style monitor: processes, CPU, memory, GPUs, disks and network",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
