@@ -2,7 +2,7 @@
 
 A Task Manager style monitor for the [Omarchy](https://omarchy.org) bar: CPU and memory at a glance, and a resizable, keyboard-driven card with everything else.
 
-![Processes, with details of the selected one](docs/processes.png)
+![Processes, with details of the selected one](preview.png)
 
 ![The CPU page](docs/cpu.png)
 
@@ -25,6 +25,12 @@ omarchy plugin add https://github.com/Himanshu-Koshti-lab/omarchy-resource-monit
 ```
 
 After updating it, run `omarchy restart shell` so the bar loads the new version.
+
+## Remove
+
+```bash
+omarchy plugin remove himanshu.resource-monitor
+```
 
 ## Use
 
@@ -58,7 +64,9 @@ Set on the widget's entry in `~/.config/omarchy/shell.json`:
 
 It makes no internet connections. When you select a process in a container, it asks your local Docker, and for kind nodes `kubectl` against that kind cluster, for the name.
 
-Optional tools: `lspci` (GPU names), `iw` and `ip` (network details), `docker` and `kubectl` (container names), `btop` (right click).
+## Dependencies
+
+Python 3.9 or newer, which Omarchy includes. Optional tools: `lspci` (GPU names), `iw` and `ip` (network details), `docker` and `kubectl` (container names), `btop` (right click).
 
 ## Tests
 
