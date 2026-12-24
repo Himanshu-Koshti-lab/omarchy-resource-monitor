@@ -2,6 +2,12 @@
 
 A Task Manager style monitor for the [Omarchy](https://omarchy.org) bar: CPU and memory at a glance, and a resizable, keyboard-driven card with everything else.
 
+![Processes, with details of the selected one](docs/processes.png)
+
+![The CPU page](docs/cpu.png)
+
+*Shown with demo data.*
+
 ## Features
 
 - **Processes**: sort by any column, group by app, filter by name or PID, and end your own tasks. Details for the selected process include its command, parent, open files and, for containers, the Docker container or kind pod it runs in.
@@ -60,3 +66,7 @@ Optional tools: `lspci` (GPU names), `iw` and `ip` (network details), `docker` a
 node tests/test_model.js
 python3 -m unittest discover -s tests
 ```
+
+## License
+
+[MIT](LICENSE)
