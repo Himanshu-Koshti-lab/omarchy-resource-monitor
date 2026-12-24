@@ -62,7 +62,10 @@ Set on the widget's entry in `~/.config/omarchy/shell.json`:
 
 `monitor.py` (Python standard library only) reads `/proc`, `/sys` and NVIDIA's NVML, and prints one JSON sample per line for the QML to draw. While the card is closed it only reads the cheap totals.
 
-It makes no internet connections. When you select a process in a container, it asks your local Docker, and for kind nodes `kubectl` against that kind cluster, for the name.
+It only talks to your own machine. When you select a process that runs in a container, it looks up the container's name:
+
+- **Docker** is asked through its local socket (`/var/run/docker.sock`, or the rootless one in `/run/user/<uid>`). `DOCKER_HOST` and Docker contexts are ignored, so a remote Docker is never contacted.
+- **kind**: if the container is a kind node, `kubectl` lists that cluster's pods, but only when the cluster's API server in your kubeconfig is a loopback address such as `127.0.0.1`, with no proxy and no credential helper. Otherwise the lookup is skipped.
 
 ## Dependencies
 

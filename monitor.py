@@ -14,16 +14,19 @@ Exits when stdin closes, so it never outlives the shell.
 
 import ctypes
 import glob
+import ipaddress
 import json
 import os
 import pwd
 import re
 import select
 import signal
+import stat as filestat
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 
 HZ = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -293,10 +296,10 @@ def parse_link(text):
             "mhz": float(freq[1]) if freq else None, "mbit": max(rates) if rates else None}
 
 
-def run(*command, timeout=2):
+def run(*command, timeout=2, env=None):
     try:
         return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              errors="replace", timeout=timeout).stdout
+                              errors="replace", timeout=timeout, env=env).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -322,10 +325,48 @@ def parse_pods(text):
     return found
 
 
+def local_environment():
+    """The environment without what points Docker or kubectl elsewhere."""
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith("DOCKER_") and k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
+
+
+def docker_socket():
+    """This machine's Docker socket: the system's, or a rootless one."""
+    for path in ("/var/run/docker.sock", f"/run/user/{UID}/docker.sock"):
+        try:
+            if filestat.S_ISSOCK(os.stat(path).st_mode):
+                return path
+        except OSError:
+            pass
+    return None
+
+
+def local_server(text):
+    """The API server in `kubectl config view --minify -o json`, or None unless
+    it is a loopback address reached directly and without running a helper."""
+    try:
+        config = json.loads(text)
+        (cluster,), (user,) = config["clusters"], config["users"]
+        cluster, user = cluster["cluster"], user["user"]
+        server = cluster["server"]
+        url = urllib.parse.urlsplit(server)
+        # An address, not a name: a name could resolve to anywhere.
+        if url.scheme != "https" or not ipaddress.ip_address(url.hostname).is_loopback:
+            return None
+        if cluster.get("proxy-url") or user.get("exec") or user.get("auth-provider"):
+            return None
+        return server
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 class Containers:
     """Names for container IDs, asked of Docker and, inside a kind node, of
-    that kind cluster. Other clusters are never contacted. The asking happens
-    on a thread, since either may be slow or down."""
+    that kind cluster. Only this machine is ever asked: Docker by its local
+    socket, whatever DOCKER_HOST or the Docker context say, and a cluster only
+    when its API server is on a loopback address. The asking happens on a
+    thread, since either may be slow or down."""
 
     RETRY = 15
 
@@ -347,8 +388,11 @@ class Containers:
         return dict(self.known.get(key) or {"pending": pending}, id=ids[-1][:12])
 
     def ask(self, key):
-        line = run("docker", "inspect", "--type", "container", "--format",
-                   '{{.Name}}\t{{index .Config.Labels "io.x-k8s.kind.cluster"}}', key[0])
+        socket, env = docker_socket(), local_environment()
+        if not socket:
+            return
+        line = run("docker", "--host", "unix://" + socket, "inspect", "--type", "container", "--format",
+                   '{{.Name}}\t{{index .Config.Labels "io.x-k8s.kind.cluster"}}', key[0], env=env)
         name, _, cluster = line.strip().partition("\t")
         if not name:
             return
@@ -356,8 +400,15 @@ class Containers:
         if len(key) > 1:
             if not re.fullmatch(r"[a-z0-9.-]+", cluster):
                 return
-            pods = parse_pods(run("kubectl", "--context", "kind-" + cluster, "--request-timeout=4s",
-                                  "get", "pods", "-A", "-o", "json", timeout=5))
+            context = "kind-" + cluster
+            # Reads the kubeconfig only; nothing is contacted yet.
+            server = local_server(run("kubectl", "config", "view", "--minify", "--context", context,
+                                      "-o", "json", env=env))
+            if not server:
+                return
+            # The address just checked is passed along, so no other can be used.
+            pods = parse_pods(run("kubectl", "--context", context, "--server", server, "--request-timeout=4s",
+                                  "get", "pods", "-A", "-o", "json", timeout=5, env=env))
             if key[-1] not in pods:
                 return
             pod, container = pods[key[-1]]
