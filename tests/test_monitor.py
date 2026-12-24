@@ -1,8 +1,10 @@
 """Run: python3 -m unittest discover -s tests"""
+import json
 import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.dont_write_bytecode = True
@@ -56,6 +58,62 @@ class Parsing(unittest.TestCase):
         self.assertEqual(monitor.parse_pods(pods), {b: ("n/p", "agent")})
         self.assertEqual(monitor.parse_pods(""), {})
         self.assertIsNone(monitor.Containers().describe([]))
+
+
+def kubeconfig(server, cluster=None, user=None):
+    return json.dumps({"clusters": [{"name": "c", "cluster": dict({"server": server}, **(cluster or {}))}],
+                       "users": [{"name": "u", "user": user or {}}]})
+
+
+class LocalLookups(unittest.TestCase):
+    """Container names are only ever asked of this machine."""
+    NODE, POD = "a" * 64, "b" * 64
+
+    def asked(self, config, socket="/var/run/docker.sock"):
+        """Every command a lookup runs, given what kubectl's config says."""
+        calls = []
+
+        def run(*command, timeout=2, env=None):
+            calls.append((command, env))
+            if command[0] == "docker":
+                return "/learn-worker\tlearn\n"
+            return config if "config" in command else ""
+
+        with mock.patch.object(monitor, "run", run), mock.patch.object(monitor, "docker_socket", lambda: socket), \
+                mock.patch.dict(os.environ, {"DOCKER_HOST": "tcp://203.0.113.5:2375", "DOCKER_CONTEXT": "far",
+                                             "HTTPS_PROXY": "http://203.0.113.5:3128"}):
+            monitor.Containers().ask((self.NODE, self.POD))
+        return calls
+
+    def test_loopback_servers_only(self):
+        for server in ("https://127.0.0.1:6443", "https://127.8.0.1:1", "https://[::1]:6443"):
+            self.assertEqual(monitor.local_server(kubeconfig(server)), server)
+        for server in ("https://203.0.113.5:6443", "https://0.0.0.0:6443", "https://10.0.0.2", "https://localhost:6443",
+                       "https://127.0.0.1.example.com", "https://127.0.0.1@203.0.113.5", "http://127.0.0.1:80", ""):
+            self.assertIsNone(monitor.local_server(kubeconfig(server)), server)
+
+    def test_no_proxy_and_no_helper(self):
+        here = "https://127.0.0.1:6443"
+        self.assertIsNone(monitor.local_server(kubeconfig(here, cluster={"proxy-url": "http://203.0.113.5"})))
+        self.assertIsNone(monitor.local_server(kubeconfig(here, user={"exec": {"command": "x"}})))
+        self.assertIsNone(monitor.local_server(kubeconfig(here, user={"auth-provider": {"name": "x"}})))
+        for text in ("", "null", "[]", "{}", '{"clusters":null,"users":null}'):
+            self.assertIsNone(monitor.local_server(text), text)
+
+    def test_docker_is_asked_by_its_local_socket(self):
+        command, env = self.asked("")[0]
+        self.assertEqual(command[:4], ("docker", "--host", "unix:///var/run/docker.sock", "inspect"))
+        self.assertFalse({"DOCKER_HOST", "DOCKER_CONTEXT", "HTTPS_PROXY"} & set(env))
+        self.assertEqual(self.asked("", socket=None), [])
+
+    def test_a_remote_cluster_is_never_contacted(self):
+        contacts = [c for c, _ in self.asked(kubeconfig("https://203.0.113.5:6443")) if "get" in c]
+        self.assertEqual(contacts, [])
+
+    def test_a_local_cluster_is_asked_at_the_checked_address(self):
+        contacts = [c for c, _ in self.asked(kubeconfig("https://127.0.0.1:6443")) if "get" in c]
+        self.assertEqual(len(contacts), 1)
+        self.assertEqual(contacts[0][contacts[0].index("--server") + 1], "https://127.0.0.1:6443")
 
 
 class Ending(unittest.TestCase):
